@@ -6,6 +6,7 @@ import {
   makeSampleImage,
   loadImageBlob,
 } from "./engine.js?v=6";
+import { initAuditUi, runAuditView } from "./audit-ui.js?v=7";
 
 // --- PRESETS ---
 function makeRandomStatic(len = 180) {
@@ -369,18 +370,22 @@ function downloadCanvasPng(canvasId, filename) {
 
 function updateViewVisibility() {
   const isPlay = state.viewMode === "play";
+  const isAudit = state.viewMode === "audit";
   appShell.classList.toggle("play-mode", isPlay);
   el("sidebar-play-controls").classList.toggle("hidden", !isPlay);
-  el("sidebar-full-controls").classList.toggle("hidden", isPlay);
+  el("sidebar-audit-controls").classList.toggle("hidden", !isAudit);
+  el("sidebar-full-controls").classList.toggle("hidden", isPlay || isAudit);
   el("play-view").classList.toggle("hidden", !isPlay);
   el("simple-view").classList.toggle("hidden", state.viewMode !== "simple");
   el("bench-view").classList.toggle("hidden", state.viewMode !== "bench");
-  snapshotBar.classList.toggle("hidden", isPlay);
-  el("snapshots-section").classList.toggle("hidden", isPlay || state.snapshots.length === 0);
+  el("audit-view").classList.toggle("hidden", !isAudit);
+  snapshotBar.classList.toggle("hidden", isPlay || isAudit);
+  el("snapshots-section").classList.toggle("hidden", isPlay || isAudit || state.snapshots.length === 0);
 }
 
 // --- PIPELINE RUNNERS ---
 async function recomputeAll() {
+  if (state.viewMode === "audit") { await runAuditView(); return; }
   if (state.viewMode === "play") {
     const txt = playTextInput.value;
     if (!txt || !txt.trim()) {
@@ -873,6 +878,16 @@ el("download-csv-btn").addEventListener("click", () => {
   a.click();
   URL.revokeObjectURL(a.href);
 });
+
+async function renderAuditOptics(imageObj, apertureCanvas, lightCanvas) {
+  const feats = await extractInputFeatures({ imageObj });
+  const res = simulateOptics(feats, { ...PLAY_OPTICS, whiteLight: true, distanceMm: 25.0, showPhi: false });
+  const h = res.height, w = res.width;
+  paintRgbaBuffer(apertureCanvas, buildApertureRgbU8(res.aperture_2d, h, w, false), w, h);
+  paintRgbaBuffer(lightCanvas, buildLightRgbU8(res, 532.0), w, h);
+}
+
+initAuditUi({ renderAuditOptics });
 
 // --- BOOT ---
 updateViewVisibility();

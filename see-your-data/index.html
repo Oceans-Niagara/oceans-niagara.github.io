@@ -31,7 +31,7 @@
     }
   }
   </script>
-  <link rel="stylesheet" href="./style.css?v=6" />
+  <link rel="stylesheet" href="./style.css?v=7" />
 </head>
 <body>
   <div class="app-shell play-mode">
@@ -45,6 +45,69 @@
           <strong>How it works:</strong> Each character is unpacked into 8 binary bits (<code>0</code>s and <code>1</code>s) and wrapped into a 2D grid (once you type 8+ characters). <code>0</code> blocks light and <code>1</code> lets it pass, forming the aperture on the left. Virtual white light shines through that mask and travels 25 mm: repeating bits interfere into sharp grids or bars, while irregular bits scatter light broadly, and Red/Green/Blue wavelengths bend at different angles to create color fringes.
           <span class="play-caveat">Note: this view is locked to binary bits in a 2D amplitude matrix. Switch to <strong>Simple View</strong> or <strong>Optical Bench</strong> to test UTF-8 byte values, phase-bending mode, laser wavelength, distance <code>z</code>, and full metrics.</span>
         </p>
+      </div>
+
+      <div id="sidebar-audit-controls" class="hidden">
+        <div class="sidebar-section">
+          <h2>Entropy &amp; PQC Triage</h2>
+          <p class="hint-text">100% client-side Rust/WASM. Zero bytes uploaded.</p>
+          <div class="label-row"><span>Security Demos</span></div>
+          <div class="preset-grid">
+            <button type="button" class="btn-secondary" data-audit-preset="weak_lcg">Weak PRNG (LCG)</button>
+            <button type="button" class="btn-secondary" data-audit-preset="csprng">CSPRNG (4 KB)</button>
+            <button type="button" class="btn-secondary" data-audit-preset="reused_nonce">Reused Nonce (XOR)</button>
+            <button type="button" class="btn-secondary" data-audit-preset="tiny_key">32B Key (Tiny)</button>
+            <button type="button" class="btn-secondary" data-audit-preset="ml_kem">ML-KEM-768 (1088 B)</button>
+          </div>
+
+          <label class="field-label" for="audit-policy">Threshold Policy Profile</label>
+          <select id="audit-policy">
+            <option value="default" selected>default</option>
+            <option value="pqc-key-material">pqc-key-material</option>
+            <option value="csprng-stream">csprng-stream</option>
+            <option value="ml-kem-ciphertext">ml-kem-ciphertext</option>
+            <option value="rf-telemetry-trace">rf-telemetry-trace</option>
+          </select>
+
+          <label class="field-label" for="audit-format-a">Payload A Format</label>
+          <select id="audit-format-a">
+            <option value="hex" selected>Hex</option>
+            <option value="base64">Base64</option>
+            <option value="utf8">Text (UTF-8)</option>
+            <option value="file">Raw Binary File (.bin / .key / .pcap)</option>
+          </select>
+
+          <div id="audit-file-wrap-a" class="hidden">
+            <input type="file" id="audit-file-a" />
+            <div id="audit-file-info-a" class="hint-text"></div>
+          </div>
+
+          <label class="field-label" for="audit-input-a">Payload A (Hex / Base64 / Text)</label>
+          <textarea id="audit-input-a" rows="4" class="mono"></textarea>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="audit-diff-enable" />
+            <span>XOR-Diff Payload B (Two-Time Pad)</span>
+          </label>
+
+          <div id="audit-diff-box" class="hidden">
+            <label class="field-label" for="audit-format-b">Payload B Format</label>
+            <select id="audit-format-b">
+              <option value="hex" selected>Hex</option>
+              <option value="base64">Base64</option>
+              <option value="utf8">Text (UTF-8)</option>
+              <option value="file">Raw Binary File</option>
+            </select>
+            <div id="audit-file-wrap-b" class="hidden">
+              <input type="file" id="audit-file-b" />
+              <div id="audit-file-info-b" class="hint-text"></div>
+            </div>
+            <label class="field-label" for="audit-input-b">Payload B</label>
+            <textarea id="audit-input-b" rows="3" class="mono"></textarea>
+          </div>
+
+          <div id="audit-error" class="audit-error hidden"></div>
+        </div>
       </div>
 
       <div id="sidebar-full-controls" class="hidden">
@@ -177,6 +240,7 @@
           <button type="button" class="seg-btn active" data-view="play">Quick Play</button>
           <button type="button" class="seg-btn" data-view="simple">Simple View</button>
           <button type="button" class="seg-btn" data-view="bench">Optical Bench (Detailed)</button>
+          <button type="button" class="seg-btn" data-view="audit">Entropy &amp; PQC Triage</button>
         </div>
 
         <div class="snapshot-bar hidden">
@@ -466,6 +530,81 @@
         </div>
       </section>
 
+
+      <!-- QUANTUM / ENTROPY AUDIT VIEW -->
+      <section id="audit-view" class="hidden">
+        <div class="audit-banner">
+          <div>
+            <span id="audit-verdict-pill" class="verdict-pill">Verdict: —</span>
+            <span id="audit-meta-line" class="hint-text mono"></span>
+          </div>
+          <p class="audit-disclaimer">
+            <strong>Air-Gapped Phase-1 Triage:</strong> Nothing leaves your browser. Catches weak PRNGs, periodic leaks, and reused nonces — does <em>not</em> certify formal PQC math (ML-KEM / ML-DSA) or seed provenance.
+          </p>
+        </div>
+
+        <div class="bench-metrics-grid four-col">
+          <div class="metric-card compact">
+            <div class="metric-label">Min-Entropy (90B MCV/Coll)</div>
+            <div class="metric-value-row"><span id="a-min-ent" class="metric-value small">—</span></div>
+          </div>
+          <div class="metric-card compact">
+            <div class="metric-label">PQ Margin (0.5&middot;H&infin;&middot;bits)</div>
+            <div class="metric-value-row"><span id="a-pq-margin" class="metric-value small">—</span></div>
+          </div>
+          <div class="metric-card compact">
+            <div class="metric-label">Worst Stride / Peak SNR</div>
+            <div class="metric-value-row"><span id="a-sweep" class="metric-value small">—</span></div>
+          </div>
+          <div class="metric-card compact">
+            <div class="metric-label">XOR Diff NMI</div>
+            <div class="metric-value-row"><span id="a-diff-nmi" class="metric-value small">—</span></div>
+          </div>
+        </div>
+
+        <div class="hero-grid">
+          <div class="visual-card">
+            <h3>1. Diagnostic Bit Aperture</h3>
+            <canvas id="audit-aperture-canvas"></canvas>
+            <p id="audit-optics-cap" class="caption"></p>
+          </div>
+          <div class="visual-card">
+            <h3>2. Diffraction Field (QFT Oscilloscope)</h3>
+            <canvas id="audit-light-canvas"></canvas>
+            <p class="caption">Periodic leaks focus energy into sharp spots/bars; flat CSPRNG scatters into speckle.</p>
+          </div>
+        </div>
+
+        <div class="visual-card audit-gates-card">
+          <div class="card-header-row">
+            <h3>Deterministic Audit Gates</h3>
+            <div class="card-actions">
+              <button type="button" id="audit-copy-json" class="btn-secondary btn-xs">Copy Audit JSON</button>
+              <button type="button" id="audit-copy-cli" class="btn-primary btn-xs">Copy CLI Gate</button>
+              <button type="button" id="audit-copy-gh" class="btn-secondary btn-xs">Copy GitHub Action</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr><th>Gate</th><th>Verdict</th><th>Metric</th><th>Threshold</th><th>p_adj (Holm)</th><th>Note</th></tr>
+              </thead>
+              <tbody id="audit-gates-body"></tbody>
+            </table>
+          </div>
+          <p class="caption">
+            Automate this exact Rust engine in CI, SARIF, and MCP:
+            <a href="https://github.com/Oceans-Niagara/gardawg" target="_blank" rel="noopener">Gardawg CLI &amp; MCP</a> &middot;
+            <a href="https://oceansniagara.com/" target="_blank" rel="noopener">Oceans Niagara, LLC</a>
+          </p>
+        </div>
+
+        <details class="field-guide">
+          <summary>Manifest JSON (matches <code>gardawg audit --format json</code>)</summary>
+          <pre id="audit-json-preview" class="json-box"></pre>
+        </details>
+      </section>
+
       <!-- PINNED SNAPSHOTS TABLE -->
       <section id="snapshots-section" class="snapshots-section hidden">
         <hr />
@@ -501,6 +640,6 @@
     </main>
   </div>
 
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>
