@@ -25,7 +25,7 @@ function parseInput(mode, text, uploaded) {
   const clean = (text || "").trim();
   if (!clean) return new Uint8Array(0);
   if (mode === "hex") {
-    const hex = clean.replace(/^0x/i, "").replace(/\s+/g, "");
+    const hex = clean.replace(/0x/gi, "").replace(/[\s,:\-;{}\[\]]+/g, "");
     if (hex.length % 2 !== 0 || /[^0-9a-f]/i.test(hex)) {
       throw new Error("Invalid hex string (must be even-length 0-9a-f).");
     }
@@ -34,7 +34,10 @@ function parseInput(mode, text, uploaded) {
     return out;
   }
   if (mode === "base64") {
-    const bin = atob(clean.replace(/\s+/g, ""));
+    let b64 = clean.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+    if (b64.length % 4 === 1) throw new Error("Invalid Base64 input length.");
+    while (b64.length % 4 !== 0) b64 += "=";
+    const bin = atob(b64);
     const out = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
@@ -210,11 +213,15 @@ export function initAuditUi({ renderAuditOptics }) {
     if (preset === "weak_lcg") {
       el("audit-diff-enable").checked = false;
       el("audit-diff-box").classList.add("hidden");
+      el("audit-policy").value = "default";
       el("audit-input-a").value = bytesToHex(genWeakLcg(4096));
     } else if (preset === "csprng") {
       el("audit-diff-enable").checked = false;
       el("audit-diff-box").classList.add("hidden");
-      el("audit-input-a").value = bytesToHex(genXorshift64(4096));
+      el("audit-policy").value = "default";
+      const rng = new Uint8Array(4096);
+      crypto.getRandomValues(rng);
+      el("audit-input-a").value = bytesToHex(rng);
     } else if (preset === "reused_nonce") {
       const ks = genXorshift64(1024);
       const p1 = new TextEncoder().encode("HEADER_FRAME_001:telemetry_ok____".repeat(32));
@@ -224,6 +231,7 @@ export function initAuditUi({ renderAuditOptics }) {
       for (let i = 0; i < 1024; i++) { c1[i] = ks[i] ^ p1[i]; c2[i] = ks[i] ^ p2[i]; }
       el("audit-diff-enable").checked = true;
       el("audit-diff-box").classList.remove("hidden");
+      el("audit-policy").value = "default";
       el("audit-input-a").value = bytesToHex(c1);
       el("audit-input-b").value = bytesToHex(c2);
     } else if (preset === "ml_kem") {
@@ -234,6 +242,7 @@ export function initAuditUi({ renderAuditOptics }) {
     } else if (preset === "tiny_key") {
       el("audit-diff-enable").checked = false;
       el("audit-diff-box").classList.add("hidden");
+      el("audit-policy").value = "pqc-key-material";
       el("audit-input-a").value = bytesToHex(genXorshift64(32));
     }
     runAuditView();
@@ -294,12 +303,10 @@ export function initAuditUi({ renderAuditOptics }) {
   });
 
   el("audit-copy-gh").addEventListener("click", async (e) => {
-    const yaml = `- name: Gardawg Entropy & Periodicity Gate
-  run: gardawg audit ./artifacts/firmware.bin --policy ${el("audit-policy").value} --format sarif --output audit.sarif
-- uses: github/codeql-action/upload-sarif@v3
-  if: always()
+    const yaml = `- uses: Oceans-Niagara/gardawg-action@v1
   with:
-    sarif_file: audit.sarif`;
+    path: ./artifacts/firmware.bin
+    policy: ${el("audit-policy").value}`;
     await navigator.clipboard.writeText(yaml);
     flashBtn(e.target, "Copied!");
   });
